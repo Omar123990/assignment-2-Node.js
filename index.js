@@ -1,6 +1,8 @@
 "use strict";
 const stream = require("stream");
 const path = require("path");
+const zlib = require("zlib");
+const { pipeline } = require("stream");
 const fs = require("fs");
 const os = require("os");
 const { EventEmitter } = require("events");
@@ -176,7 +178,10 @@ let Q18 = (file) => {
 let Q19 = (sourceFile, destFile) => {
   const readStream = fs.createReadStream(sourceFile);
   const writeStream = fs.createWriteStream(destFile);
-  console.log("File copied using streams");
+  readStream.pipe(writeStream);
+  writeStream.on("finish", () => {
+    console.log("File copied using streams");
+  });
 };
 
 // Q19("./source.txt", "./dest.txt")
@@ -184,9 +189,13 @@ let Q19 = (sourceFile, destFile) => {
 // Q20
 let Q20 = (sourceFile, destFile) => {
   const readStream = fs.createReadStream(sourceFile);
+  const gzip = zlib.createGzip();
   const writeStream = fs.createWriteStream(destFile);
-  readStream.pipe(writeStream);
-  console.log("File compressed using streams");
+
+  pipeline(readStream, gzip, writeStream, (err) => {
+    if (err) console.error("Compression failed:", err);
+    else console.log("File compressed using streams");
+  });
 };
 
 // Q20("./data.txt", "./data.txt.gz")
@@ -255,39 +264,32 @@ const server = http.createServer((req, res) => {
   }
 
   //Q3
-  else if (url == "/delete/id" && method === "DELETE") {
-    let userDeleted = "";
-    req.on("data", (chunk) => {
-      userDeleted += chunk;
-    });
-    req.on("end", () => {
-      userDeleted = JSON.parse(userDeleted);
-      fs.readFile(jsonFile, "utf-8", (err, data) => {
-        if (err) {
-          res.end("couldn't delete this user");
+  else if (url.startsWith("/user/") && method === "DELETE") {
+    const id = url.split("/")[2];
+    fs.readFile(jsonFile, "utf-8", (err, data) => {
+      if (err) {
+        res.end("couldn't delete this user");
+      } else {
+        let users = data ? JSON.parse(data) : [];
+        let userIndex = users.findIndex((user) => user.id == id);
+        if (userIndex != -1) {
+          users.splice(userIndex, 1);
+          fs.writeFile(jsonFile, JSON.stringify(users), (err) => {
+            if (err) {
+              res.end(err);
+            } else {
+              res.end("deleted successfully!");
+            }
+          });
         } else {
-          let users = data ? JSON.parse(data) : [];
-          let userIndex = users.findIndex((user) => user.id == userDeleted.id);
-          if (userIndex != -1) {
-            users.splice(userIndex, 1);
-
-            fs.writeFile(jsonFile, JSON.stringify(users), (err) => {
-              if (err) {
-                res.end(err);
-              } else {
-                res.end("deleted successfully!");
-              }
-            });
-          } else {
-            res.end("User not found!");
-          }
+          res.end("User not found!");
         }
-      });
+      }
     });
   }
 
   //Q4
-  else if (url == "/" && method == "GET") {
+  else if (url == "/" || (url === "/user" && method == "GET")) {
     fs.readFile(jsonFile, "utf-8", (err, data) => {
       if (err) {
         res.end(err);
