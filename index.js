@@ -203,118 +203,164 @@ let Q20 = (sourceFile, destFile) => {
 // Part 2
 const jsonFile = path.resolve("./users.json");
 
+const sendJSON = (res, statusCode, payload) => {
+  res.writeHead(statusCode, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(payload));
+};
+
 const server = http.createServer((req, res) => {
   const { url, method } = req;
-  // Q1
-  if (url === "/user" && method === "POST") {
-    let user = "";
-    req.on("data", (chunk) => {
-      user = JSON.parse(chunk);
-    });
-    req.on("end", () => {
-      fs.readFile(jsonFile, "utf-8", (err, data) => {
-        const users = data && data.trim() ? JSON.parse(data) : [];
 
-        let exists = users.find((u) => u.email === user.email);
-        if (exists) {
-          res.end("Email already exists!");
-        } else {
-          users.push(user);
-          fs.writeFile(jsonFile, JSON.stringify(users), (err) => {
-            if (err) {
-              res.end(err);
-            } else {
-              res.end("user added sucessfully!");
-            }
-          });
-        }
-      });
-    });
-  }
-  // Q2
-  else if (url.startsWith("/user/") && method == "PATCH") {
-    const id = url.split("/")[2];
-    let updatedData = "";
+  if (url === "/user" && method === "POST") {
+    let body = "";
+
     req.on("data", (chunk) => {
-      updatedData += chunk;
+      body += chunk;
     });
+
     req.on("end", () => {
-      updatedData = JSON.parse(updatedData);
-      fs.readFile(jsonFile, "utf-8", (err, data) => {
-        if (err) {
-          res.end("error reading file");
-        } else {
-          let users = data ? JSON.parse(data) : [];
+      try {
+        const newUser = JSON.parse(body);
+
+        fs.readFile(jsonFile, "utf-8", (err, data) => {
+          if (err) {
+            return sendJSON(res, 500, {
+              message: "Internal Server Error reading file",
+            });
+          }
+
+          const users = data && data.trim() ? JSON.parse(data) : [];
+
+          const exists = users.find((u) => u.email === newUser.email);
+          if (exists) {
+            return sendJSON(res, 400, { message: "Email already exists!" });
+          }
+
+          const nextId =
+            users.length > 0 ? Number(users[users.length - 1].id) + 1 : 1;
+          const userWithId = { id: nextId, ...newUser };
+
+          users.push(userWithId);
+
+          fs.writeFile(jsonFile, JSON.stringify(users, null, 2), (err) => {
+            if (err) {
+              return sendJSON(res, 500, {
+                message: "Internal Server Error writing file",
+              });
+            }
+            sendJSON(res, 201, {
+              message: "User added successfully!",
+              user: userWithId,
+            });
+          });
+        });
+      } catch (parseError) {
+        sendJSON(res, 400, { message: "Invalid JSON format in body" });
+      }
+    });
+  } else if (url.startsWith("/user/") && method === "PATCH") {
+    const id = url.split("/")[2];
+    let body = "";
+
+    req.on("data", (chunk) => {
+      body += chunk;
+    });
+
+    req.on("end", () => {
+      try {
+        const updatedData = JSON.parse(body);
+
+        fs.readFile(jsonFile, "utf-8", (err, data) => {
+          if (err) {
+            return sendJSON(res, 500, {
+              message: "Internal Server Error reading file",
+            });
+          }
+
+          let users = data && data.trim() ? JSON.parse(data) : [];
           let userIndex = users.findIndex((u) => u.id == id);
+
           if (userIndex !== -1) {
             users[userIndex] = { ...users[userIndex], ...updatedData };
-            fs.writeFile(jsonFile, JSON.stringify(users), (err) => {
+
+            fs.writeFile(jsonFile, JSON.stringify(users, null, 2), (err) => {
               if (err) {
-                res.end(err);
-              } else {
-                res.end("user updated successfully!");
+                return sendJSON(res, 500, {
+                  message: "Internal Server Error writing file",
+                });
               }
+              sendJSON(res, 200, {
+                message: "User updated successfully!",
+                user: users[userIndex],
+              });
             });
           } else {
-            res.end("user not found");
+            sendJSON(res, 404, { message: "User not found" });
           }
-        }
-      });
+        });
+      } catch (parseError) {
+        sendJSON(res, 400, { message: "Invalid JSON format in body" });
+      }
     });
-  }
-
-  //Q3
-  else if (url.startsWith("/user/") && method === "DELETE") {
+  } else if (url.startsWith("/user/") && method === "DELETE") {
     const id = url.split("/")[2];
+
     fs.readFile(jsonFile, "utf-8", (err, data) => {
       if (err) {
-        res.end("couldn't delete this user");
+        return sendJSON(res, 500, {
+          message: "Internal Server Error reading file",
+        });
+      }
+
+      let users = data && data.trim() ? JSON.parse(data) : [];
+      let userIndex = users.findIndex((u) => u.id == id);
+
+      if (userIndex !== -1) {
+        users.splice(userIndex, 1);
+
+        fs.writeFile(jsonFile, JSON.stringify(users, null, 2), (err) => {
+          if (err) {
+            return sendJSON(res, 500, {
+              message: "Internal Server Error writing file",
+            });
+          }
+          sendJSON(res, 200, { message: "User deleted successfully!" });
+        });
       } else {
-        let users = data ? JSON.parse(data) : [];
-        let userIndex = users.findIndex((user) => user.id == id);
-        if (userIndex != -1) {
-          users.splice(userIndex, 1);
-          fs.writeFile(jsonFile, JSON.stringify(users), (err) => {
-            if (err) {
-              res.end(err);
-            } else {
-              res.end("deleted successfully!");
-            }
-          });
-        } else {
-          res.end("User not found!");
-        }
+        sendJSON(res, 404, { message: "User not found" });
       }
     });
-  }
-
-  //Q4
-  else if (url == "/" || (url === "/user" && method == "GET")) {
+  } else if ((url === "/user" || url === "/") && method === "GET") {
     fs.readFile(jsonFile, "utf-8", (err, data) => {
       if (err) {
-        res.end(err);
-      } else {
-        res.end(data);
+        return sendJSON(res, 500, {
+          message: "Internal Server Error reading file",
+        });
       }
+      const users = data && data.trim() ? JSON.parse(data) : [];
+      sendJSON(res, 200, users);
     });
-  }
-
-  //Q5
-  else if (url.startsWith("/user/") && method == "GET") {
+  } else if (url.startsWith("/user/") && method === "GET") {
     const id = url.split("/")[2];
+
     fs.readFile(jsonFile, "utf-8", (err, data) => {
       if (err) {
-        res.end("can not find the user!");
+        return sendJSON(res, 500, {
+          message: "Internal Server Error reading file",
+        });
+      }
+
+      let users = data && data.trim() ? JSON.parse(data) : [];
+      let findUser = users.find((u) => u.id == id);
+
+      if (findUser) {
+        sendJSON(res, 200, findUser);
       } else {
-        let users = data ? JSON.parse(data) : [];
-        let findUser = users.find((u) => u.id == id);
-        if (findUser) {
-          res.end(JSON.stringify(findUser));
-        } else {
-          res.end("user not found");
-        }
+        sendJSON(res, 404, { message: "User not found" });
       }
     });
+  } else {
+    sendJSON(res, 404, { message: "Route not found" });
   }
 });
 
